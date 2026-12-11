@@ -16,7 +16,7 @@ import Data.IORef
 {-----------------------------------------------------------------------------
     Type and class instances
 ------------------------------------------------------------------------------}
-newtype ReaderWriterIOT r w m a = ReaderWriterIOT { run :: r -> IORef w -> m a }
+newtype ReaderWriterIOT r w m a = ReaderWriterIOT { run :: r -> IORef [w] -> m a }
 
 instance Functor m => Functor (ReaderWriterIOT r w m)   where fmap = fmapR
 
@@ -72,18 +72,21 @@ readerWriterIOT f = do
 
 runReaderWriterIOT :: (MonadIO m, Monoid w) => ReaderWriterIOT r w m a -> r -> m (a,w)
 runReaderWriterIOT m r = do
-    ref <- liftIO $ newIORef mempty
+    ref <- liftIO $ newIORef []
     a   <- run m r ref
-    w   <- liftIO $ readIORef ref
+    w   <- liftIO $ collected ref
     return (a,w)
 
+collected :: Monoid w => IORef [w] -> IO w
+collected ref = mconcat . reverse <$> readIORef ref
+
 tell :: (MonadIO m, Monoid w) => w -> ReaderWriterIOT r w m ()
-tell w = ReaderWriterIOT $ \_ ref -> liftIO $ modifyIORef ref (`mappend` w)
+tell w = ReaderWriterIOT $ \_ ref -> liftIO $ modifyIORef' ref (w :)
 
 listen :: (MonadIO m, Monoid w) => ReaderWriterIOT r w m a -> ReaderWriterIOT r w m (a, w)
 listen m = ReaderWriterIOT $ \r ref -> do
     a <- run m r ref
-    w <- liftIO $ readIORef ref
+    w <- liftIO $ collected ref
     return (a,w)
 
 local :: MonadIO m => (r -> r) -> ReaderWriterIOT r w m a -> ReaderWriterIOT r w m a
